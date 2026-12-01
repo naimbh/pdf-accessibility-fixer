@@ -8,6 +8,10 @@ Checks:
   4. exactly one H1; no Figure without alt text
   5. no software/tool names left in the metadata
   6. space ratio of the tag text (warns when words may run together)
+  7. text: warns when a page lost extractable characters (expected only on pages that were re-OCRed)
+  8. coverage: how much of the page text the tag tree reaches; warns per page when over 20% of it is
+     artifact or untagged, because a screen reader skips that text
+  9. heading levels: warns when the first heading is not H1 or a level is skipped (H1 then H3)
 --order N prints the first N tag elements with their text, to read the screen-reader order."""
 import sys, re, collections, pikepdf, pymupdf, pdfplumber, numpy as np
 
@@ -24,6 +28,12 @@ else:
         if (pa.width, pa.height) != (pb.width, pb.height): fails.append(f"page {i+1}: size differs"); continue
         d = int(np.abs(np.frombuffer(pa.samples, np.uint8).astype(int) - np.frombuffer(pb.samples, np.uint8).astype(int)).max())
         if d: fails.append(f"page {i+1}: pixels differ (max {d})")
+
+if len(a) == len(b):
+    for i in range(len(a)):
+        ca = collections.Counter(ch for ch in a[i].get_text() if not ch.isspace()); cb = collections.Counter(ch for ch in b[i].get_text() if not ch.isspace())
+        lost = sum((ca - cb).values())
+        if lost: notes.append(f"WARNING: page {i+1} lost {lost} of {sum(ca.values())} extractable characters (expected only if the page was re-OCRed)")
 
 po, pf = pikepdf.open(orig), pikepdf.open(fixed)
 TAG = re.compile(rb"/[A-Za-z0-9_#.\-]+\s*<<\s*/MCID\s+\d+\s*>>\s*BDC|/[A-Za-z0-9_#.\-]+\s*BMC|EMC")
@@ -45,11 +55,14 @@ if not str(r.get("/Lang", "")): fails.append("no document language")
 if not b.metadata.get("title"): fails.append("no title")
 if not bool(r.get("/ViewerPreferences", {}).get("/DisplayDocTitle", False)): fails.append("DisplayDocTitle not set")
 
-txt = collections.defaultdict(str)
+txt = collections.defaultdict(str); untagged = collections.defaultdict(str); nchars = collections.Counter(); used = set()
 with pdfplumber.open(fixed) as pl:
     for i, pg in enumerate(pl.pages):
         for ch in pg.chars:
+            if ch["text"].isspace(): continue
+            nchars[i] += 1
             if ch.get("mcid") is not None: txt[(i, ch["mcid"])] += ch["text"]
+            else: untagged[i] += ch["text"]
 pages = {pg.objgen: i for i, pg in enumerate(pf.pages)}
 rm = r.StructTreeRoot.get("/RoleMap", {}) if "/StructTreeRoot" in r else {}
 c = collections.Counter(); noalt = 0; seq = []
@@ -62,20 +75,40 @@ def text_of(n, pg=None):
         elif isinstance(k, int): out += txt.get((pg, int(k)), "")
         elif isinstance(k, pikepdf.Dictionary) and "/S" in k: out += text_of(k, pg)
     return out
-def walk(n, d=0):
+def walk(n, d=0, pg=None):
     global noalt
     if isinstance(n, pikepdf.Array):
-        for k in n: walk(k, d)
+        for k in n: walk(k, d, pg)
         return
     if not isinstance(n, pikepdf.Dictionary) or "/S" not in n: return
+    if "/Pg" in n: pg = pages.get(n.Pg.objgen, pg)
+    for k in (n.K if isinstance(n.K, pikepdf.Array) else [n.K]) if "/K" in n else []:
+        if isinstance(k, pikepdf.Dictionary) and k.get("/Type") == "/MCR": used.add((pages.get(k.Pg.objgen, pg) if "/Pg" in k else pg, int(k.MCID)))
+        elif isinstance(k, int): used.add((pg, int(k)))
     s = str(n.S); s2 = str(rm.get(s, s)); c[s2] += 1
     if s2 == "/Figure" and not str(n.get("/Alt", "")).strip(): noalt += 1
     if s2 not in ("/Document", "/L", "/LI", "/TR", "/Table", "/Link", "/Span", "/Lbl", "/Part", "/Sect", "/Art", "/Div", "/NonStruct"):
         seq.append((d, s2, ("[alt] " + str(n.get("/Alt", ""))) if s2 == "/Figure" else (str(n.ActualText) if "/ActualText" in n else text_of(n))))
-    if "/K" in n: walk(n.K, d + 1)
+    if "/K" in n: walk(n.K, d + 1, pg)
 if "/StructTreeRoot" in r: walk(r.StructTreeRoot.K)
 if c["/H1"] != 1: fails.append(f"{c['/H1']} H1 headings (expected exactly 1)")
 if noalt: fails.append(f"{noalt} figures without alt text")
+
+# coverage: characters the tag tree reaches (what a screen reader gets) against everything drawn on the page
+reached = collections.Counter()
+for (pg_, m), t in txt.items():
+    if (pg_, m) in used: reached[pg_] += len(t)
+    else: untagged[pg_] += t
+total = sum(nchars.values())
+if total:
+    notes.append(f"coverage: {sum(reached.values())} of {total} characters reachable from the tag tree ({100 * sum(reached.values()) / total:.1f}%); the rest is artifact or untagged")
+    for i in sorted(nchars):
+        miss = nchars[i] - reached[i]
+        if nchars[i] > 200 and miss > 0.2 * nchars[i]: notes.append(f"WARNING: page {i+1}: {miss} of {nchars[i]} characters are not in the tag tree, e.g. {untagged[i][:60]!r}")
+heads = [int(s[2]) for _, s, _ in seq if re.fullmatch(r"/H[1-6]", s)]
+if heads and heads[0] != 1: notes.append(f"WARNING: first heading is H{heads[0]}, not H1")
+skips = sorted({f"H{x} to H{y}" for x, y in zip(heads, heads[1:]) if y > x + 1})
+if skips: notes.append(f"WARNING: heading levels skipped ({', '.join(skips)})")
 
 meta = " ".join(str(v) for k, v in pf.docinfo.items() if k not in ("/Title", "/Author", "/Subject", "/Keywords"))
 xmp = r.Metadata.read_bytes().decode("utf8", "ignore") if "/Metadata" in r else ""

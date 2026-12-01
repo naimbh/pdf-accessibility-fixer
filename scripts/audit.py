@@ -4,7 +4,8 @@ usage: python3 audit.py file1.pdf [file2.pdf ...]
 Paths:
   REPAIR  - already tagged with a usable tree (headings/paragraphs/figures): use repair.py
   TAG     - untagged, or the tag tree is useless (e.g. only Part/Sect, one P per page): use tag.py
-  OCR+TAG - pages that are images with no (or only invisible, poor) text: use tag.py with "ocr": {"pages": [...]}"""
+  OCR+TAG - pages that are images with no (or only invisible, poor) text, or whose text is drawn as
+            vector outlines: use tag.py with "ocr": {"pages": [...]}"""
 import sys, re, collections, pikepdf, pymupdf
 
 TOOLS = re.compile(r"(?i)(pikepdf|ocrmypdf|tesseract|itext|pdftex|distiller|ghostscript|quartz|print to pdf|indesign|acrobat|pdf library|libreoffice|openoffice|microsoft|pymupdf|chrome|skia|python|qpdf|1t3xt|powerpoint|latex|word)")
@@ -28,7 +29,9 @@ for f in sys.argv[1:]:
     for i, pg in enumerate(d):
         tr = pg.get_texttrace(); vis = sum(1 for s in tr if s.get("type") != 3)
         big_img = any(rect.width * rect.height > 0.6 * pg.rect.width * pg.rect.height for im in pg.get_images() for rect in pg.get_image_rects(im[0]))
-        if vis == 0 and big_img: scan_pages.append(i + 1)
+        # text drawn as vector outlines (some "print to PDF" exports): no text at all, hundreds of paths; needs OCR like a scan
+        outlined = vis == 0 and not tr and len(pg.get_drawings()) > 200
+        if vis == 0 and (big_img or outlined): scan_pages.append(i + 1)
         if len(pg.get_text().strip()) > 50: text_pages += 1
     useful = c["/P"] + c["/LBody"] + c["/TD"] > 3 * max(1, len(d)) or (c["/P"] > len(d) and sum(c[f"/H{k}"] for k in range(1, 7)) > 0)
     path = "OCR+TAG" if scan_pages else ("REPAIR" if tagged and useful else "TAG")
