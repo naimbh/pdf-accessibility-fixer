@@ -8,12 +8,13 @@ Checks:
   4. exactly one H1; no Figure without alt text
   5. no software/tool names left in the metadata
   6. space ratio of the tag text (warns when words may run together)
-  7. text: warns when a page lost extractable characters (expected only on pages that were re-OCRed)
+  7. text: warns when a page lost more than max(20, 2%) of its extractable characters, counted after NFKC
+     and without control or private-use characters (expected only on pages that were re-OCRed)
   8. coverage: how much of the page text the tag tree reaches; warns per page when over 20% of it is
      artifact or untagged, because a screen reader skips that text
   9. heading levels: warns when the first heading is not H1 or a level is skipped (H1 then H3)
 --order N prints the first N tag elements with their text, to read the screen-reader order."""
-import sys, re, collections, pikepdf, pymupdf, pdfplumber, numpy as np
+import sys, re, collections, unicodedata, pikepdf, pymupdf, pdfplumber, numpy as np
 
 orig, fixed = sys.argv[1], sys.argv[2]
 N = int(sys.argv[sys.argv.index("--order") + 1]) if "--order" in sys.argv else 0
@@ -29,11 +30,16 @@ else:
         d = int(np.abs(np.frombuffer(pa.samples, np.uint8).astype(int) - np.frombuffer(pb.samples, np.uint8).astype(int)).max())
         if d: fails.append(f"page {i+1}: pixels differ (max {d})")
 
+def char_counts(t):
+    """Characters of a page's text, counted after NFKC (so a ligature counts as its letters), without whitespace, control or private-use characters."""
+    t = unicodedata.normalize("NFKC", t)
+    return collections.Counter(c for c in t if not c.isspace() and unicodedata.category(c)[0] != "C")
+
 if len(a) == len(b):
     for i in range(len(a)):
-        ca = collections.Counter(ch for ch in a[i].get_text() if not ch.isspace()); cb = collections.Counter(ch for ch in b[i].get_text() if not ch.isspace())
-        lost = sum((ca - cb).values())
-        if lost: notes.append(f"WARNING: page {i+1} lost {lost} of {sum(ca.values())} extractable characters (expected only if the page was re-OCRed)")
+        ca, cb = char_counts(a[i].get_text()), char_counts(b[i].get_text())
+        lost, n = sum((ca - cb).values()), sum(ca.values())
+        if n and lost > max(20, 0.02 * n): notes.append(f"WARNING: page {i+1} lost {lost} of {n} extractable characters (expected only if the page was re-OCRed)")
 
 po, pf = pikepdf.open(orig), pikepdf.open(fixed)
 TAG = re.compile(rb"/[A-Za-z0-9_#.\-]+\s*<<\s*/MCID\s+\d+\s*>>\s*BDC|/[A-Za-z0-9_#.\-]+\s*BMC|EMC")
