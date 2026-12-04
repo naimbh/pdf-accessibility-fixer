@@ -48,6 +48,10 @@ Tested with Blackboard Ally. Other checkers test the same PDF properties, includ
 
 See [SKILL.md](SKILL.md) for the full workflow.
 
+## Testing
+
+`python3 tests/make_test_pdfs.py /tmp/test-pdfs --check` writes small generated PDFs to `/tmp/test-pdfs`, runs `audit.py` and `verify.py` on them, and reports, for each case, whether the scripts said what they should. The cases are listed at the top of the script.
+
 ## License
 
 MIT
