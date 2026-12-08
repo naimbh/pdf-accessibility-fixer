@@ -6,26 +6,30 @@ A Claude Code skill that makes PDFs accessible for screen readers and checkers l
   <img src="assets/ally-before-after.png" width="900" alt="Blackboard Ally course accessibility score: 37% before and 95% after fixing 54 PDFs.">
 </p>
 
-It adds only the invisible accessibility layer: tags, reading order, headings, alt text, title and language. The original layout stays pixel-identical, so page numbers and citations don't change.
+It adds only the invisible accessibility layer: tags, reading order, headings, alt text, title and language. The original layout stays pixel-identical, so page numbers and citations don’t change.
 
-## Install
+## Get started
 
-```bash
-git clone https://github.com/naimbh/pdf-accessibility-fixer ~/.claude/skills/pdf-accessibility-fixer
-cd ~/.claude/skills/pdf-accessibility-fixer
-python3.14 -m venv .venv && .venv/bin/python -m pip install -r requirements.txt
-brew install ocrmypdf   # only needed for scanned PDFs
+You need [Claude Code](https://claude.com/claude-code). It works in two places:
+
+- **Claude desktop app:** open the **Code** tab.
+- **Terminal:** run `claude`.
+
+Then:
+
+**1. Install.** Paste this into Claude Code:
+
+```text
+Install the Claude Code skill from https://github.com/naimbh/pdf-accessibility-fixer and follow its setup steps.
 ```
 
-Needs Python 3.10–3.14.
+**2. Fix your PDFs.** Attach them and ask:
 
-## Use
+```text
+Use the pdf-accessibility-fixer skill to make these PDFs accessible.
+```
 
-Attach your PDFs in Claude Code and ask:
-
-> Use the pdf-accessibility-fixer skill to make these PDFs accessible.
-
-Fixed copies are saved to a separate folder. Originals are never changed.
+That’s it. Fixed copies are saved to a separate folder, and your originals are never changed.
 
 ## What it handles
 
@@ -47,6 +51,20 @@ Tested with Blackboard Ally. Other checkers test the same PDF properties, includ
 - OCR on curled or faint scans can contain errors.
 
 See [SKILL.md](SKILL.md) for the full workflow.
+
+<details>
+<summary>Manual install</summary>
+
+```bash
+git clone https://github.com/naimbh/pdf-accessibility-fixer ~/.claude/skills/pdf-accessibility-fixer
+cd ~/.claude/skills/pdf-accessibility-fixer
+python3.14 -m venv .venv && .venv/bin/python -m pip install -r requirements.txt
+brew install ocrmypdf   # only needed for scanned PDFs
+```
+
+Needs Python 3.10–3.14.
+
+</details>
 
 ## Testing
 
